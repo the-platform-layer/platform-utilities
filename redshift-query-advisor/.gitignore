@@ -1,0 +1,6 @@
+.env
+build.zip
+params.json
+iam/lambda-policy.json
+.state/
+__pycache__/
