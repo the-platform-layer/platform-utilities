@@ -27,6 +27,10 @@ def main():
     step('schedule', ['events', 'delete-rule', '--name', RULE])
     step('Lambda', ['lambda', 'delete-function', '--function-name', FN])
     step('Lambda logs', ['logs', 'delete-log-group', '--log-group-name', f'/aws/lambda/{FN}'])
+    step('Slack channel link', ['chatbot', 'delete-slack-channel-configuration', '--chat-configuration-arn',
+         f'arn:aws:chatbot::{acct}:chat-configuration/slack-channel/pl-demo-query-advice-slack', '--region', 'us-east-2'])
+    step('Slack topic', ['sns', 'delete-topic', '--topic-arn', f'arn:aws:sns:{REGION}:{acct}:pl-demo-query-advice-slack'])
+    step('Slack notification role', ['iam', 'delete-role', '--role-name', 'pl-demo-chatbot-role'])
     step('SNS topic', ['sns', 'delete-topic', '--topic-arn', f'arn:aws:sns:{REGION}:{acct}:pl-demo-query-advice'])
     step('Lambda role policy', ['iam', 'delete-role-policy', '--role-name', 'pl-demo-advisor-role', '--policy-name', 'pl-demo-advisor'])
     step('Lambda role', ['iam', 'delete-role', '--role-name', 'pl-demo-advisor-role'])

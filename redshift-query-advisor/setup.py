@@ -1,6 +1,7 @@
 """Create everything for the Redshift query advisor. Safe to run again: each step skips what already exists.
 
 Usage: python3 setup.py --email you@example.com [--model us.anthropic.claude-sonnet-4-6]
+       [--slack-team-id T... --slack-channel-id C...]   (Slack: authorise the workspace once in the console first)
 """
 import argparse, json, os, subprocess, time
 from aws import run, account, REGION
@@ -8,6 +9,7 @@ from rsql import q, statements
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLUSTER, PG, FN, RULE, TOPIC = 'pl-demo-advisor', 'pl-demo-qmr', 'pl-demo-query-advisor', 'pl-demo-advisor-every-minute', 'pl-demo-query-advice'
+SLACK_TOPIC, CHAT_ROLE, CHAT_REGION = 'pl-demo-query-advice-slack', 'pl-demo-chatbot-role', 'us-east-2'
 CLUSTER_ROLE, FN_ROLE = 'pl-demo-advisor-cluster-role', 'pl-demo-advisor-role'
 
 
@@ -31,6 +33,9 @@ def main():
     ap.add_argument('--email', required=True)
     ap.add_argument('--model', default='us.anthropic.claude-sonnet-4-6')
     ap.add_argument('--node-type', default='rg.large')
+    ap.add_argument('--slack-team-id')
+    ap.add_argument('--slack-channel-id')
+    ap.add_argument('--timezone', default='UTC', help='times on the card, e.g. Australia/Melbourne')
     a = ap.parse_args()
     acct = account()
     role_arn = f'arn:aws:iam::{acct}:role/{CLUSTER_ROLE}'
@@ -45,7 +50,15 @@ def main():
     if not exists(['redshift', 'describe-cluster-parameter-groups', '--parameter-group-name', PG]):
         run(['redshift', 'create-cluster-parameter-group', '--parameter-group-name', PG, '--parameter-group-family',
              'redshift-2.0', '--description', 'pl-demo QMR rules for the query advisor'], quiet=True)
-    run(['redshift', 'modify-cluster-parameter-group', '--parameter-group-name', PG, '--parameters', params_file()], quiet=True)
+    want = json.dumps(json.load(open(p('wlm.json'))))
+    have = run(['redshift', 'describe-cluster-parameters', '--parameter-group-name', PG, '--query',
+                "Parameters[?ParameterName=='wlm_json_configuration'].ParameterValue", '--output', 'text'], quiet=True)[1].strip()
+    try:
+        same = json.loads(have) == json.loads(want)
+    except ValueError:
+        same = False
+    if not same:  # only when the rules changed: a change needs a cluster reboot
+        run(['redshift', 'modify-cluster-parameter-group', '--parameter-group-name', PG, '--parameters', params_file()], quiet=True)
 
     print('3. cluster (about 10 minutes the first time)')
     if not exists(['redshift', 'describe-clusters', '--cluster-identifier', CLUSTER]):
@@ -75,6 +88,36 @@ def main():
         run(['sns', 'subscribe', '--topic-arn', topic, '--protocol', 'email', '--notification-endpoint', a.email], quiet=True)
         print('   check the inbox and click the AWS confirmation link once')
 
+    slack_topic = ''
+    if a.slack_team_id and a.slack_channel_id:
+        print('5b. Slack: topic, notification role, channel (Amazon Q Developer in chat applications)')
+        slack_topic = run(['sns', 'create-topic', '--name', SLACK_TOPIC, '--tags', 'Key=project,Value=pl-demo', '--query',
+                           'TopicArn', '--output', 'text'], quiet=True)[1].strip()
+        if not exists(['iam', 'get-role', '--role-name', CHAT_ROLE]):
+            run(['iam', 'create-role', '--role-name', CHAT_ROLE, '--assume-role-policy-document', 'file://iam/chatbot-trust.json'], quiet=True)
+            time.sleep(10)
+        cfg = ['--configuration-name', SLACK_TOPIC, '--slack-channel-id', a.slack_channel_id,
+               '--iam-role-arn', f'arn:aws:iam::{acct}:role/{CHAT_ROLE}', '--sns-topic-arns', slack_topic,
+               # notifications only: chat commands are denied, whatever the channel types
+               '--guardrail-policy-arns', 'arn:aws:iam::aws:policy/AWSDenyAll', '--logging-level', 'NONE', '--region', CHAT_REGION]
+        arn = f'arn:aws:chatbot::{acct}:chat-configuration/slack-channel/{SLACK_TOPIC}'
+        # Amazon Q Developer needs its service-linked role to subscribe the channel to SNS (the console makes it; the CLI doesn't)
+        run(['iam', 'create-service-linked-role', '--aws-service-name', 'management.chatbot.amazonaws.com'], check=False, quiet=True)
+        have = run(['chatbot', 'describe-slack-channel-configurations', '--chat-configuration-arn', arn, '--region', CHAT_REGION,
+                    '--query', 'length(SlackChannelConfigurations)', '--output', 'text'], check=False, quiet=True)[1].strip()
+        if have not in ('', '0', 'None'):
+            run(['chatbot', 'update-slack-channel-configuration', '--chat-configuration-arn', arn] + [x for x in cfg if x != '--configuration-name' and x != SLACK_TOPIC], quiet=True)
+        else:
+            for i in range(6):
+                code, _ = run(['chatbot', 'create-slack-channel-configuration', '--slack-team-id', a.slack_team_id] + cfg,
+                              check=False, quiet=True)
+                if code == 0:
+                    break
+                time.sleep(10)
+            else:
+                raise RuntimeError('could not link the Slack channel; see the last error above')
+        print('   in Slack, invite the app to the channel once: /invite @Amazon Q')
+
     print('6. Lambda role')
     base = a.model.split('.', 1)[1] if a.model.split('.')[0] in ('us', 'eu', 'apac', 'global', 'au') else a.model
     pol = open(p('iam/lambda-policy.template.json')).read()
@@ -89,7 +132,7 @@ def main():
 
     print('7. Lambda')
     subprocess.run(['zip', '-q', '-j', p('build.zip'), p('lambda/advisor.py')], check=True)
-    envs = f'Variables={{CLUSTER_ID={CLUSTER},TOPIC_ARN={topic},MODEL_ID={a.model}}}'
+    envs = f'Variables={{CLUSTER_ID={CLUSTER},TOPIC_ARN={topic},MODEL_ID={a.model},SLACK_TOPIC_ARN={slack_topic},DISPLAY_TZ={a.timezone}}}'
     if exists(['lambda', 'get-function', '--function-name', FN]):
         run(['lambda', 'update-function-code', '--function-name', FN, '--zip-file', 'fileb://build.zip'], quiet=True)
         run(['lambda', 'wait', 'function-updated-v2', '--function-name', FN], quiet=True)

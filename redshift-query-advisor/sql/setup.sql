@@ -31,3 +31,4 @@ grant select, insert on pl_demo.advice to pl_demo_advisor;
 grant usage on schema pl_demo to group pl_demo_analysts;
 grant select on pl_demo.advice to group pl_demo_analysts;
 grant select on svv_table_info to pl_demo_advisor;
+grant select on stv_wlm_service_class_config to pl_demo_advisor;

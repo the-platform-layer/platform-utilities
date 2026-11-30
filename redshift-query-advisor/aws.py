@@ -10,6 +10,7 @@ REGION = os.environ.get('ADVISOR_REGION', 'us-east-1')
 READ = re.compile(r'^(list|describe|get|converse|wait|lookup|batch-get|simulate|filter)')
 DENY = {('secretsmanager', 'get-secret-value'), ('iam', 'create-access-key'), ('iam', 'create-login-profile'),
         ('iam', 'update-login-profile')}
+SLR_OK = {'redshift.amazonaws.com', 'management.chatbot.amazonaws.com'}
 
 
 def _env():
@@ -34,7 +35,9 @@ def run(args, check=True, quiet=False):
     svc, verb = args[0], args[1]
     if (svc, verb) in DENY or (svc == 'sts' and verb != 'get-caller-identity'):
         raise SystemExit(f'blocked: {svc} {verb}')
-    if not READ.match(verb) and not any(re.search(r'pl[-_]demo', a) for a in args):
+    # AWS's own service-linked roles for the services this utility uses are the one exception to the naming rule
+    slr = svc == 'iam' and verb == 'create-service-linked-role' and any(a in SLR_OK for a in args)
+    if not READ.match(verb) and not slr and not any(re.search(r'pl[-_]demo', a) for a in args):
         raise SystemExit(f'blocked: {svc} {verb} must name a pl-demo- resource')
     cenv = {k: v for k, v in os.environ.items() if not k.startswith('AWS_')}
     cenv.update(AWS_ACCESS_KEY_ID=kid, AWS_SECRET_ACCESS_KEY=sec, AWS_DEFAULT_REGION=REGION, AWS_PAGER='')

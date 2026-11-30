@@ -14,14 +14,15 @@ This is for demos and test clusters, not production.
 | Read it | Redshift Data API with temporary credentials for the database user `pl_demo_advisor` (no password, no VPC) |
 | Suggest | Bedrock Converse, default `us.anthropic.claude-sonnet-4-6` |
 | Check | `EXPLAIN` on the suggested query (it is never run): is the nested loop gone? |
-| Notify and store | SNS email, and a row in `pl_demo.advice` |
+| Notify and store | SNS email; a Slack card through Amazon Q Developer in chat applications (optional); a row in `pl_demo.advice` |
 | Schedule | EventBridge rule, every minute |
 
 ## What it creates (all named pl-demo- / pl_demo)
 - IAM roles `pl-demo-advisor-cluster-role` (read the TICKIT sample from S3) and `pl-demo-advisor-role` (the Lambda)
 - Parameter group `pl-demo-qmr` and single-node cluster `pl-demo-advisor` (rg.large, admin password managed by Redshift)
 - TICKIT `sales` and `listing`, group `pl_demo_analysts` with user `analyst_1`, user `pl_demo_advisor`, table `pl_demo.advice`
-- SNS topic `pl-demo-query-advice`, Lambda `pl-demo-query-advisor`, EventBridge rule `pl-demo-advisor-every-minute`
+- SNS topics `pl-demo-query-advice` (email) and `pl-demo-query-advice-slack`, role `pl-demo-chatbot-role` and the Slack channel link (if Slack is used)
+- Lambda `pl-demo-query-advisor`, EventBridge rule `pl-demo-advisor-every-minute`
 
 ## Use it
 The AWS key is read from an env file (`.env` here, the folder above, or `$ADVISOR_ENV_FILE`) as
@@ -36,6 +37,17 @@ python3 cleanup.py --pause                      # between sessions (storage is s
 python3 cleanup.py                              # delete everything
 ```
 Changing `wlm.json` needs a cluster reboot; `setup.py` says when.
+
+### Slack (optional)
+1. In the AWS console, open Amazon Q Developer in chat applications, choose Slack, and authorise your workspace (once per account).
+2. Copy the workspace ID (starts with T) from that page and the channel ID (starts with C) from the channel's details in Slack.
+3. `python3 setup.py --email you@example.com --slack-team-id T... --slack-channel-id C...`
+4. In the channel: `/invite @Amazon Q`.
+
+The channel gets a card per rule hit: who ran it and when, what each rule did (hop, abort) and in which queue, the query,
+the problem, what the model found in the evidence, the recommended query with its EXPLAIN check, why it works, table changes,
+and what stopping the query saved. Times use `--timezone` (default UTC, e.g. `--timezone Australia/Melbourne`). The email has the same.
+Its guardrail is `AWSDenyAll`, so nobody can run AWS commands from the channel; it only receives notifications.
 
 ## Notes
 - The model must be enabled on Bedrock in the account and region (Anthropic models need the one-time use case form).
