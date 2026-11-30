@@ -1,0 +1,12 @@
+{"Version": "2012-10-17", "Statement": [
+ {"Effect": "Allow", "Action": "redshift:GetClusterCredentials", "Resource": [
+   "arn:aws:redshift:{REGION}:{ACCOUNT}:dbuser:pl-demo-advisor/pl_demo_advisor",
+   "arn:aws:redshift:{REGION}:{ACCOUNT}:dbname:pl-demo-advisor/dev"]},
+ {"Effect": "Allow", "Action": "redshift-data:ExecuteStatement", "Resource": "arn:aws:redshift:{REGION}:{ACCOUNT}:cluster:pl-demo-advisor"},
+ {"Effect": "Allow", "Action": ["redshift-data:DescribeStatement", "redshift-data:GetStatementResult"], "Resource": "*"},
+ {"Effect": "Allow", "Action": "bedrock:InvokeModel", "Resource": [
+   "arn:aws:bedrock:{REGION}:{ACCOUNT}:inference-profile/{MODEL_ID}",
+   "arn:aws:bedrock:*::foundation-model/{MODEL_BASE}"]},
+ {"Effect": "Allow", "Action": "sns:Publish", "Resource": ["arn:aws:sns:{REGION}:{ACCOUNT}:pl-demo-query-advice", "arn:aws:sns:{REGION}:{ACCOUNT}:pl-demo-query-advice-slack"]},
+ {"Effect": "Allow", "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+  "Resource": "arn:aws:logs:{REGION}:{ACCOUNT}:log-group:/aws/lambda/pl-demo-query-advisor*"}]}

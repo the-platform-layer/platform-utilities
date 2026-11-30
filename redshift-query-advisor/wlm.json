@@ -1,0 +1,37 @@
+[
+  {
+    "name": "pl_demo_analysts",
+    "user_group": ["pl_demo_analysts"],
+    "query_concurrency": 3,
+    "rules": [
+      {
+        "rule_name": "pl_demo_nested_loop",
+        "predicate": [{"metric_name": "nested_loop_join_row_count", "operator": ">", "value": 1000000}],
+        "action": "hop"
+      }
+    ]
+  },
+  {
+    "name": "pl_demo_slow",
+    "user_group": ["pl_demo_analysts"],
+    "query_concurrency": 1,
+    "rules": [
+      {
+        "rule_name": "pl_demo_spill",
+        "predicate": [{"metric_name": "query_temp_blocks_to_disk", "operator": ">", "value": 10000}],
+        "action": "abort"
+      },
+      {
+        "rule_name": "pl_demo_runtime",
+        "predicate": [{"metric_name": "query_execution_time", "operator": ">", "value": 45}],
+        "action": "abort"
+      }
+    ]
+  },
+  {
+    "query_concurrency": 5
+  },
+  {
+    "short_query_queue": false
+  }
+]
